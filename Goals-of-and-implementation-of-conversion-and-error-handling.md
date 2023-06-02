@@ -3,29 +3,29 @@ Polars has several hundred methods, so to keep the used conversion patterns tidy
 
 ### r-polars has the following goals for conversions:
  - conversion should be a good trade-of between simplicity and strictness.
- - default conversions should lean towards simplicity (rlang like use of integerish) with opt-in global options (e.g. bit64 support). 
+ - default conversions should lean towards simplicity (rlang like use of integerish) with opt-in global options (e.g. bit64 support) allowing stricter conversions. 
  - conversion syntax in each polars-method source code should be as brief as possible.
  - conversion behavior should as much as possible be defined in one place to allow future fast upgrade of every method.
- - conversion behavior should be modifiable by the r-polars project it self.
+ - Any conversion behavior should be modifiable by the r-polars project it self.
 
 ### r-polars has the following goals specifically for error handling:
  - Error messages must be precise and user friendly. An error that user cannot reasonable understand is effectively a bug in r-polars.
- - r-polars throw errors in its public API, such that any R user can use r-polars without knowing any other type of error handling.
+ - r-polars throw errors in its public API, such that any R user can use r-polars without knowing any other types of error handling.
  - The error message should provide all needed context.
  - The error handling should not leak memory.
  - The error message should be thrown from where the user made a mistake, not the place where the error internally occurred*.
 
 *footnote: polars syntax uses long method chains. An error thrown from single statement like below
 ```R
-obj$m1()$m2()$m3()
+obj1$m1()$m2()$m3(obj2$m4())
 ```
-it is not obvious if the error occurred in `m1` or `m2` or `m3`. Maybe all three methods uses some underlying fallible R function which also throw errors. This can be very confusing for the user, and take long time to understand why a query is not correct.
+it is not obvious if the error occurred in `m1` or `m2` or `m3` or `m4`. Maybe all four methods uses some underlying fallible R function which also throw errors. This can be very confusing for the user, and take long time to understand why a query is not correct.
 
 
 ## Why does r-polars deviate from vanilla extendr?
 [Error handling in vanilla extendr has never stabilized. The community does not agree in one pattern.](https://github.com/extendr/extendr/issues/278#issuecomment-922162513). 
 
-r-polars is currently by far the largest project using extendr and therefore needs more elegant error handling. The main extendr devs likely mainly focus on enabling small and simple projects, such that any R dev can start using rust. Therefore extendr devs do not mind too much about error handling and err messages for now. extend-community only has a few devs and time is precious. Therefore the area has likely been under-prioritized from the r-polars perspective. Without extendr, r-polars would not have been possible, so overall extendr is still great.
+r-polars is currently the largest project using extendr and therefore needs more advanced error handling. The main extendr devs likely mainly focus on enabling small and simple projects, such that any R dev can start using rust. Therefore extendr devs do not mind too much about error handling and err messages for now. extendr-community only has a few devs and time is precious. Therefore the area has likely been under-prioritized from the r-polars perspective. Without extendr, r-polars would not have been possible, so overall extendr is still great.
 
 [Vanilla extendr leaks memory when using rust throw_r_error() and also when panicking. (issue 549)](https://github.com/extendr/extendr/issues/549) and the conversion error messages are not very elaborate. Vanilla extendr does not support modifying it's internal conversions. r-polars currently uses a macro called `robj_to!` to perform custom conversions, write error messages and forward a rust-like `Result`-enum to R side. On R side we can read the Result-enums, and safely handle or throw the errors without leaking memory. Therefore r-polars is only directly affected by issue 549 as much as `robj_to!` is not adopted everywhere or underlying rust-polars panics.
 
@@ -69,7 +69,7 @@ ExprStr_slice = function(offset, length = NULL) {
     unwrap("in str$slice:")
 }
 ```
-Notice `offset` and `length` is wrapped in the  `polars:::result()` function. This one is the opposite of `unwrap()` it catches any R error and encodes it as a `Result`. If user passes something that evaluates to an R error to e.g. offset, then `result` will catch the error and forward it to rust side. On rust side `robj_to! + ? ` will immediately return the error on R side. Finally unwrap will add the correct context. This pattern aims to satisfy the stated goal that the correct method should throw the error with the correct context. It is not certain `result()` should always be used as here, maybe not. However when a method takes an argument input which is e.g. Into<Expr>, that is any Robj convertible into an polars Expr, then we can use `wrap_e_result()` on R side which will capture any failed conversion, but blame the correct polars-method where the user made the mistake, and not some general Expr-converter which all methods could be using. Using `unwrap(), result(), and_then(), map(), map_err()` on R side allows to easily pass error multiple times back and forth between R and rust. 
+Notice `offset` and `length` is wrapped in the  `polars:::result()` function. This one is the opposite of `unwrap()` it catches any R error and encodes it as a `Result`. If user passes something that evaluates to an R error to e.g. offset, then `result` will catch the error and forward it to rust side. On rust side `robj_to! + ? ` will immediately return the error back to R side, hereby funneling in arg error to finally reach the polars-method call to unwrap which will add the correct context and throw. This pattern aims to satisfy the stated goal that the correct method should throw the error with the correct context. It is not certain `result()` should always be used as here, maybe not. However when a method takes an argument input which is e.g. Into<Expr>, that is any Robj convertible into an polars Expr, then we can use `wrap_e_result()` on R side which will capture any failed conversion, but blame the correct polars-method where the user made the mistake, and not some general Expr-converter which all methods could be using. Using `unwrap(), result(), and_then(), map(), map_err()` on R side allows to easily pass error multiple times back and forth between R and rust. The R-side definition of something is Into<Expr> is finally if can be converted by public functions pl$col and/or pl$lit into an polars expression. Therefore it makes sense to use these functions to convert and catch any error with `result()`.
 
 A fair question is: Why not just do anything on rust side and keep R code to an absolutely minimum and avoid error handling as much as possible on R side? py-polars do not do that and r-polars implementation should resemble py-polars to not fall into too many rabbit-holes. Extendr error handling has not matured yet. Using `Result` internally on R side is actually quite elegant and expressive. Also often one can try many implementations and pick the best trade-of between R-side and rust-side handling. As a stated goal, r-polars will not use anything but error-throwing in its public API. Thus, no public r-polars method or function could return a `Result`-type.
 
