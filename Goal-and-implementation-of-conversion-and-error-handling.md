@@ -34,3 +34,43 @@ r-polars [forks extendr here](https://github.com/rpolars/extendr). This fork ser
  - [#555 - Fix extendr leaking on coversion errors and panics. (not adopted yet, very soon if not adopted in main extendr)](https://github.com/extendr/extendr/pull/555)
  
  
+## Conversion error handling examples
+ 
+r-polars uses on R side internally rust-like `Result`. The current encoding of `Result` on R side is `list(ok=?, err=NULL)` for an Ok and `list(ok=NULL, err=?)` for Err, where ? could be any R object. The list encoding turned out to only have a few micro-second overhead which makes it highly performant for the scope of r-polars. [See above PR #473 for benchmark discussion](https://github.com/extendr/extendr/pull/473)
+
+
+example this rust method takes an offset as i64 and a length as u64. Neither types are available in base R, however R real/double (f64) has integerish (rlang lingo) behavior until 2^53 which is for most purposes just plenty big. r-polars is unlike extendr aware of 2^53 and will throw errors if a user exceed this limit. r-polars also supports bit64 conversion. Therefore the rust method Expr.str_slice takes offset and length input Robj to not use implicit extendr conversion. `robj_to!` macro converts into the desired type or building an error msg that mentions the name of the failed argument. The `?` (questionmark operator) bubbles any conversion Error to R side. PR473 allows extendr to not panic on a Result-Err, but return it encoded to R. The use of term error-encoding covers that on R side any object is an R-object / SEXP. The error state is "encoded" as a list or some other encoding type.
+
+```rust
+ pub fn str_slice(&self, offset: Robj, length: Robj) -> Result<Expr, String> {
+        let offset = robj_to!(i64, offset)?;
+        let length = robj_to!(Option, u64, length)?;
+
+        use pl::*;
+        let function = move |s: Series| {
+            let ca = s.utf8()?;
+            Ok(Some(ca.str_slice(offset, length)?.into_series()))
+        };
+
+        Ok(self
+            .clone()
+            .0
+            .map(function, GetOutput::from_type(DataType::Utf8))
+            .with_fmt("str.slice")
+            .into())
+    }
+```
+
+on R side the ok-err-Result is decoded using `unwrap()` the name is inspired by rust unwrap. On Err `unwrap()` will raise it to an R-error. On Ok unwrap will access the inner ok-value. Unwrap has a second argument called context, which conveniently adds to the error message. (currently just a string).
+ 
+```R
+ExprStr_slice = function(offset, length = NULL) {
+  .pr$Expr$str_slice(self, result(offset), result(length)) |>
+    unwrap("in str$slice:")
+}
+
+Notice `offset` and `length` is wrapped in the  `polars:::result()` function. This one is the opposite of `unwrap()` it catches any R error and encodes it as a `Result`. If user passes something that evaluates to an R error to e.g. offset, then `result` will catch the error and forward it to rust side. On rust side `robj_to! + ? ` will immediately return the error on R side. Finally unwrap will add the correct context. This pattern is aligned with the stated goal that it correct method where the error occoured which will throw the error. It is not certain `result()` should always used. However when a method takes a argument input which is e.g. Into<Expr>, that is any Robj convertible into an polars Expr, then we can use `wrap_e_result()` on R side which will capture any failed conversion. Using `unwrap(), result(), and_then(), map(), map_err()` on R side allows to easily pass error multiple times back and forth between R and rust.
+
+A fair question is: Why not just do anything on rust side and keep R code to an absolutely minimum and avoid error handling as much as possible on R side? py-polars do not do that and r-polars implementation should resemble py-polars to not fall into too many rabbit-holes. Extendr error handling has not matured. Using Result internally on R side is actually quite elegant and expressive. Also often one can try many implementations a pick the best trade-of between R-side and rust-side handling.
+
+```
