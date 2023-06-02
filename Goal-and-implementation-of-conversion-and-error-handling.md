@@ -23,7 +23,7 @@ it is not obvious if the error occurred in `m1` or `m2` or `m3`. Maybe all three
 
 
 ## Why does r-polars deviate from vanilla extendr?
-(Error handling in vanilla extendr has never stabilized. The community does not agree in one pattern. It is easy to accidentially leak memory with extendr, if simply throwing an R error from rust or panicking!)[https://github.com/extendr/extendr/issues/278#issuecomment-922162513]. 
+[Error handling in vanilla extendr has never stabilized. The community does not agree in one pattern. It is easy to accidentially leak memory with extendr, if simply throwing an R error from rust or panicking!](https://github.com/extendr/extendr/issues/278#issuecomment-922162513). 
 
 r-polars is currently by far the largest project using extendr and therefore needs the elegant error handling. The main extendr devs likely mainly focus one small and simple projects, such that any R dev can start using rust. Therefore extendr devs do not mind too much about error handling and err messages for now. extend-community only has a few devs and time is precious. Therefore the area has likely been under-prioritized from the r-polars perspective. Without extendr, r-polars would not have been possible, so overall extendr is still great.
 
