@@ -6,7 +6,7 @@ Polars has several hundred methods, so to keep the used conversion patterns tidy
  - default conversions should lean towards simplicity (rlang like use of integerish) with opt-in global options (e.g. bit64 support). 
  - conversion syntax in each polars-method source code should be as brief as possible.
  - conversion behavior should as much as possible be defined in one place to allow future fast upgrade of every method.
- - conversion behavior should be modifiable by the r-polars project it self, not locked away by e.g. extendr.
+ - conversion behavior should be modifiable by the r-polars project it self.
 
 ### r-polars has the following goals specifically for error handling:
  - Error messages must be precise and user friendly. An error that user cannot reasonable understand is effectively a bug in r-polars.
