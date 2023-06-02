@@ -6,4 +6,4 @@ Hey you there ! Don't be afraid of contributing :)
 
 
 ## topics:
-### r-polars conversion and error handling
+### Goal and implementation of conversion and error handling.
